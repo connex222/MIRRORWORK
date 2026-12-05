@@ -83,6 +83,17 @@ async function main(){
    const v=await page.evaluate(()=>({w:document.documentElement.scrollWidth,viewport:innerWidth}));
    test(viewport.width+'px viewport no horizontal overflow',v.w<=v.viewport+3,JSON.stringify(v));
   }
+  await page.locator('#untimedToggle').click();
+  test('untimed mode hides game clock',!(await page.locator('#timeStat').isVisible()));
+  await page.reload({waitUntil:'load'});
+  test('untimed setting survives reload',await page.locator('#untimedToggle').getAttribute('aria-pressed')==='true');
+  for(const pair of pairs){
+   await page.locator('#board .scene[data-uid="'+pair+'a"]').click();
+   await page.locator('#board .scene[data-uid="'+pair+'b"]').click();
+  }
+  await page.locator('#win').waitFor({state:'visible'});
+  test('untimed result hides time',!(await page.locator('#winTimeStat').isVisible()));
+  test('timed records survive untimed completion',JSON.stringify(saved)===await page.evaluate(()=>localStorage.getItem('mirrorwork.best')));
   test('no unhandled JavaScript errors',errors.length===0,errors.slice(0,3).join(' | '));
   test('no remote requests',requests.length===0,requests.slice(0,3).join(' | '));
   await context.close();

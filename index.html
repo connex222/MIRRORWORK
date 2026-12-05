@@ -70,6 +70,7 @@
   #shuffle:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 
   .chal[hidden]{display:none}
+  #timeStat[hidden],#winTimeStat[hidden]{display:none}
   .chal{display:flex;align-items:center;gap:9px;margin:0 0 12px;padding:10px 13px;border-radius:12px;
     border:1px solid rgba(240,195,92,.45);background:rgba(240,195,92,.1);text-align:left}
   .chal svg{width:16px;height:16px;flex:0 0 auto;color:var(--gold)}
@@ -254,7 +255,7 @@
     <p class="chal" id="chal" hidden></p>
 
     <div class="stats">
-      <div class="stat"><span class="k">Time</span><span class="v" id="time">00:00</span></div>
+      <div class="stat" id="timeStat"><span class="k">Time</span><span class="v" id="time">00:00</span></div>
       <div class="stat"><span class="k">Moves</span><span class="v" id="moves">00</span></div>
       <div class="stat"><span class="k">Found</span><span class="v" id="found">0<i>/8</i></span></div>
       <button id="shuffle">Shuffle</button>
@@ -264,6 +265,10 @@
     <nav class="decks" id="decks" aria-label="Card style"></nav>
     <button class="opt" id="peekToggle" aria-pressed="false">
       <span class="txt"><b>Opening peek</b><small>Study the board before the clock starts</small></span>
+      <i class="sw" aria-hidden="true"></i>
+    </button>
+    <button class="opt" id="untimedToggle" aria-pressed="false">
+      <span class="txt"><b>Untimed play</b><small>Start a new board without the clock</small></span>
       <i class="sw" aria-hidden="true"></i>
     </button>
     <p class="note" id="note"></p>
@@ -285,7 +290,7 @@
     <span class="seal" id="seal" aria-hidden="true"></span>
     <h2>Every pair found</h2>
     <div class="win-grid">
-      <div><span class="k">Time</span><b id="wTime">--</b></div>
+      <div id="winTimeStat"><span class="k">Time</span><b id="wTime">--</b></div>
       <div><span class="k">Moves</span><b id="wMoves">--</b></div>
       <div><span class="k">Accuracy</span><b id="wAcc">--</b></div>
     </div>
@@ -519,6 +524,7 @@ let flipped = [], matched = new Set();
 let moves = 0, hits = 0;
 let startedAt = null, elapsed = 0, won = false, paused = false;
 let pending = null, tick = null;
+let untimed = false;
 let peekOn = false, peeking = false, peekTimers = [];
 let seed = 0, pendingSeed = null, challenge = null;
 
@@ -557,6 +563,7 @@ try {
   const saved = JSON.parse(localStorage.getItem("mirrorwork.prefs") || "{}");
   if (saved.deck && DECKS.some(d => d.id === saved.deck)) deckId = saved.deck;
   if (saved.size && SIZES.some(s => s.n === saved.size)) sizeN = saved.size;
+  if (typeof saved.untimed === "boolean") untimed = saved.untimed;
   if (typeof saved.peek === "boolean") peekOn = saved.peek;
 } catch(e){}
 
@@ -578,7 +585,7 @@ const clock = ms => {
 };
 
 const savePrefs = () => {
-  try { localStorage.setItem("mirrorwork.prefs", JSON.stringify({deck:deckId, size:sizeN, peek:peekOn})); } catch(e){}
+  try { localStorage.setItem("mirrorwork.prefs", JSON.stringify({deck:deckId, size:sizeN, peek:peekOn, untimed})); } catch(e){}
 };
 
 const say = msg => { el("say").textContent = msg; };
@@ -678,6 +685,9 @@ function paintCards(){ cards.forEach(c => { if (!c.ornament) paintCard(c); }); }
 
 function paintStats(){
   const info = sizeInfo();
+  el("timeStat").hidden = untimed;
+  el("untimedToggle").classList.toggle("on", untimed);
+  el("untimedToggle").setAttribute("aria-pressed", String(untimed));
   el("time").textContent = clock(elapsed);
   el("moves").textContent = String(moves).padStart(2,"0");
   el("found").innerHTML = (matched.size/2) + "<i>/" + info.pairs + "</i>";
@@ -796,7 +806,7 @@ function syncUrl(){
   catch(e){}
 }
 
-const target = () => (challenge && challenge.time && challenge.seed === seed) ? challenge : null;
+const target = () => (!untimed && challenge && challenge.time && challenge.seed === seed) ? challenge : null;
 
 function paintChallenge(){
   const t = target();
@@ -809,6 +819,7 @@ function paintChallenge(){
 function startTimer(){
   startedAt = Date.now() - elapsed;
   if (tick) clearInterval(tick);
+  if (untimed) return;
   tick = setInterval(() => {
     if (won || paused) return;
     elapsed = Date.now() - startedAt;
@@ -886,17 +897,20 @@ function finish(){
   const acc = moves ? Math.round(hits / moves * 100) : 100;
   const key = bestKey(), prev = best[key];
   const better = !prev || elapsed < prev.time || (elapsed === prev.time && moves < prev.moves);
-  if (better){
+  if (!untimed && better){
     best[key] = { time: elapsed, moves: moves };
     try { localStorage.setItem("mirrorwork.best", JSON.stringify(best)); } catch(e){}
   }
 
   el("seal").innerHTML = svgWrap(faceArt(deckId, 0));
+  el("winTimeStat").hidden = untimed;
   el("wTime").textContent  = clock(elapsed);
   el("wMoves").textContent = moves;
   el("wAcc").textContent   = acc + "%";
   const t = target();
-  if (t){
+  if (untimed){
+    el("winBest").textContent = "Untimed board complete.";
+  } else if (t){
     const diff = t.time - elapsed;
     const gap = Math.abs(Math.round(diff/1000));
     const pretty = gap >= 60 ? Math.floor(gap/60) + "m " + (gap % 60) + "s" : gap + "s";
@@ -913,7 +927,7 @@ function finish(){
   el("win").hidden = false;
   paintCards();
   paintStats();
-  say("Round complete in " + clock(elapsed) + " and " + moves + " moves.");
+  say(untimed ? "Round complete in " + moves + " moves." : "Round complete in " + clock(elapsed) + " and " + moves + " moves.");
   el("again").focus();
 }
 
@@ -938,11 +952,11 @@ function paintSound(){
 
 function shareText(){
   const acc = moves ? Math.round(hits / moves * 100) : 100;
-  const link = boardLink(true);
+  const link = boardLink(!untimed);
   const lines = [
     "Mirrorwork — " + sizeInfo().label + ", " + deckInfo().name + " deck"
       + (peekOn ? " (with peek)" : ""),
-    clock(elapsed) + " · " + moves + " moves · " + acc + "% accuracy",
+    (untimed ? "" : clock(elapsed) + " · ") + moves + " moves · " + acc + "% accuracy",
     link ? "Same cards, same shuffle — your turn:" : "Think you can beat that?"
   ];
   if (link) lines.push(link);
@@ -959,9 +973,9 @@ function shareResult(){
   if (navigator.clipboard && navigator.clipboard.writeText){
     navigator.clipboard.writeText(text)
       .then(() => note("Result copied. Paste it into a chat."))
-      .catch(() => note("Couldn't open WhatsApp. Copy your time from above."));
+      .catch(() => note("Couldn't open WhatsApp. Copy your result from above."));
   } else {
-    note("Couldn't open WhatsApp. Copy your time from above.");
+    note("Couldn't open WhatsApp. Copy your result from above.");
   }
   function note(msg){
     const n = el("shared");
@@ -1002,6 +1016,11 @@ el("decks").addEventListener("click", e => {
 });
 el("peekToggle").addEventListener("click", () => {
   peekOn = !peekOn;
+  savePrefs();
+  newGame();
+});
+el("untimedToggle").addEventListener("click", () => {
+  untimed = !untimed;
   savePrefs();
   newGame();
 });
